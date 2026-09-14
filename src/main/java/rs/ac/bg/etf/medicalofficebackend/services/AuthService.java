@@ -3,6 +3,7 @@ package rs.ac.bg.etf.medicalofficebackend.services;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -14,36 +15,53 @@ import rs.ac.bg.etf.medicalofficebackend.configuration.JwtProperties;
 import rs.ac.bg.etf.medicalofficebackend.exceptions.DuplicateFieldException;
 import rs.ac.bg.etf.medicalofficebackend.exceptions.EmailAlreadyInUseException;
 import rs.ac.bg.etf.medicalofficebackend.exceptions.InvalidCredentialsException;
+import rs.ac.bg.etf.medicalofficebackend.exceptions.InvalidResetTokenException;
+import rs.ac.bg.etf.medicalofficebackend.models.entities.PasswordResetToken;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.PatientProfile;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.User;
+import rs.ac.bg.etf.medicalofficebackend.models.requests.ForgotPasswordRequest;
 import rs.ac.bg.etf.medicalofficebackend.models.requests.LoginRequest;
 import rs.ac.bg.etf.medicalofficebackend.models.requests.RegisterRequest;
+import rs.ac.bg.etf.medicalofficebackend.models.requests.ResetPasswordRequest;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.LoginResponse;
+import rs.ac.bg.etf.medicalofficebackend.repositories.PasswordResetTokenRepository;
 import rs.ac.bg.etf.medicalofficebackend.repositories.PatientProfileRepository;
 import rs.ac.bg.etf.medicalofficebackend.repositories.UserRepository;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.Date;
 import java.util.Map;
+import java.util.UUID;
 
 @Service
 public class AuthService {
 
     private static final Logger logger = LoggerFactory.getLogger(AuthService.class);
 
+    private static final Duration RESET_TOKEN_VALIDITY = Duration.ofMinutes(30);
+
     private final UserRepository userRepository;
     private final PatientProfileRepository patientProfileRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtProperties jwtProperties;
     private final TokenService tokenService;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
+    private final MailService mailService;
+    private final String frontendUrl;
 
-    public AuthService(UserRepository userRepository, PatientProfileRepository patientProfileRepository, PasswordEncoder passwordEncoder, JwtProperties jwtProperties, TokenService tokenService) {
+    public AuthService(UserRepository userRepository, PatientProfileRepository patientProfileRepository, PasswordEncoder passwordEncoder,
+                        JwtProperties jwtProperties, TokenService tokenService, PasswordResetTokenRepository passwordResetTokenRepository,
+                        MailService mailService, @Value("${frontend.url}") String frontendUrl) {
         this.userRepository = userRepository;
         this.patientProfileRepository = patientProfileRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtProperties = jwtProperties;
         this.tokenService = tokenService;
+        this.passwordResetTokenRepository = passwordResetTokenRepository;
+        this.mailService = mailService;
+        this.frontendUrl = frontendUrl;
     }
 
     private static final String ACCESS_TOKEN_COOKIE = "accessToken";
@@ -110,6 +128,50 @@ public class AuthService {
     public void logout(HttpServletResponse response) {
         clearAuthCookie(response, ACCESS_TOKEN_COOKIE);
         clearAuthCookie(response, REFRESH_TOKEN_COOKIE);
+    }
+
+    @Transactional
+    public void forgotPassword(ForgotPasswordRequest request) {
+        User user = userRepository.findByEmail(request.getEmail());
+        if (user == null) {
+            logger.info("Password reset requested for unknown email '{}'", request.getEmail());
+            return;
+        }
+
+        PasswordResetToken resetToken = new PasswordResetToken();
+        resetToken.setUser(user);
+        resetToken.setToken(UUID.randomUUID().toString());
+        resetToken.setExpiresAt(Instant.now().plus(RESET_TOKEN_VALIDITY));
+        resetToken.setUsed(false);
+        resetToken.setCreatedAt(Instant.now());
+        passwordResetTokenRepository.save(resetToken);
+
+        String resetLink = frontendUrl + "/resetPassword?token=" + resetToken.getToken();
+        mailService.sendPasswordResetEmail(user.getEmail(), resetLink);
+        logger.info("Password reset email sent for '{}'", user.getEmail());
+    }
+
+    @Transactional
+    public void resetPassword(ResetPasswordRequest request) throws InvalidResetTokenException {
+        PasswordResetToken resetToken = passwordResetTokenRepository.findByToken(request.getToken());
+        if (resetToken == null) {
+            throw new InvalidResetTokenException("This reset link is invalid.");
+        }
+        if (Boolean.TRUE.equals(resetToken.getUsed())) {
+            throw new InvalidResetTokenException("This reset link has already been used.");
+        }
+        if (resetToken.getExpiresAt().isBefore(Instant.now())) {
+            throw new InvalidResetTokenException("This reset link has expired. Please request a new one.");
+        }
+
+        User user = resetToken.getUser();
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.save(user);
+
+        resetToken.setUsed(true);
+        passwordResetTokenRepository.save(resetToken);
+
+        logger.info("Password reset succeeded for email '{}'", user.getEmail());
     }
 
     private LoginResponse generateResponse(User user, HttpServletResponse response) {

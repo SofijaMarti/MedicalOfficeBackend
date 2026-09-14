@@ -38,6 +38,27 @@ public class GlobalExceptionHandler {
                 .body(new ErrorResponse(HttpStatus.CONFLICT.value(), ex.getMessage()));
     }
 
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleResourceNotFound(ResourceNotFoundException ex) {
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(new ErrorResponse(HttpStatus.NOT_FOUND.value(), ex.getMessage()));
+    }
+
+    @ExceptionHandler(BookingException.class)
+    public ResponseEntity<ErrorResponse> handleBooking(BookingException ex) {
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(new ErrorResponse(HttpStatus.CONFLICT.value(), ex.getMessage()));
+    }
+
+    @ExceptionHandler(InvalidResetTokenException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidResetToken(InvalidResetTokenException ex) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(new ErrorResponse(HttpStatus.BAD_REQUEST.value(), ex.getMessage()));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex) {
         String message = ex.getBindingResult().getFieldErrors().stream()
@@ -58,7 +79,11 @@ public class GlobalExceptionHandler {
         logger.warn("Data integrity violation: {}", rootMessage);
         String message = "A record with these details already exists.";
         if (rootMessage != null) {
-            if (rootMessage.contains("jmbg")) {
+            if (rootMessage.contains("Data too long") || rootMessage.contains("Data truncation")) {
+                message = "One of the provided values is too large. If you uploaded an image, please try a smaller file.";
+            } else if (rootMessage.contains("a foreign key constraint fails")) {
+                message = "This record cannot be deleted because it is still referenced by other data.";
+            } else if (rootMessage.contains("jmbg")) {
                 message = "An account with this JMBG already exists.";
             } else if (rootMessage.contains("username")) {
                 message = "This username is already taken.";
