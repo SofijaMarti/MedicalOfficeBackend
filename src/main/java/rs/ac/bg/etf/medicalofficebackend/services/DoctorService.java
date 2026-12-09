@@ -15,6 +15,7 @@ import rs.ac.bg.etf.medicalofficebackend.models.entities.Doctordayoff;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.Doctoroffice;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.Doctorschedule;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.Medicalreport;
+import rs.ac.bg.etf.medicalofficebackend.models.entities.Notification;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.PatientProfile;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.Patientallergy;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.Rating;
@@ -39,6 +40,7 @@ import rs.ac.bg.etf.medicalofficebackend.models.responses.DoctorDiagnosisRespons
 import rs.ac.bg.etf.medicalofficebackend.models.responses.DoctorHeaderResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.DoctorLeaveRequestResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.DoctorNoteResponse;
+import rs.ac.bg.etf.medicalofficebackend.models.responses.NotificationResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.DoctorPatientAllergyResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.DoctorPatientResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.DoctorProfileResponse;
@@ -155,6 +157,36 @@ public class DoctorService {
                 getSpecializationName(doctor.getId()),
                 unreadCount
         );
+    }
+
+    public List<NotificationResponse> getNotifications(String email) {
+        User doctor = getUserByEmail(email);
+        return notificationRepository.findByDoctorIdOrderByCreatedAtDesc(doctor.getId()).stream()
+                .map(this::toNotificationResponse)
+                .toList();
+    }
+
+    private NotificationResponse toNotificationResponse(Notification notification) {
+        return new NotificationResponse(
+                notification.getId(),
+                notification.getTitle(),
+                notification.getMessage(),
+                notification.getType(),
+                Boolean.TRUE.equals(notification.getIsRead()),
+                notification.getCreatedAt()
+        );
+    }
+
+    @Transactional
+    public void markNotificationRead(String email, Integer notificationId) {
+        User doctor = getUserByEmail(email);
+        Notification notification = notificationRepository.findById(notificationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Notification not found."));
+        if (notification.getDoctor() == null || !notification.getDoctor().getId().equals(doctor.getId())) {
+            throw new ResourceNotFoundException("Notification not found.");
+        }
+        notification.setIsRead(true);
+        notificationRepository.save(notification);
     }
 
     public DoctorProfileResponse getProfile(String email) {

@@ -13,4 +13,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Inte
     List<Notification> findByDoctorIdOrderByCreatedAtDesc(Integer doctorId);
 
     long countByDoctorIdAndIsReadFalse(Integer doctorId);
+
+    List<Notification> findByAdminIdOrderByCreatedAtDesc(Integer adminId);
+
+    long countByAdminIdAndIsReadFalse(Integer adminId);
 }

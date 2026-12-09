@@ -35,6 +35,7 @@ import rs.ac.bg.etf.medicalofficebackend.models.responses.AdminPatientResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.AdminPatientStatsResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.AdminSpecializationResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.AdminSuspensionResponse;
+import rs.ac.bg.etf.medicalofficebackend.models.responses.NotificationResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.WorkingHourResponse;
 import rs.ac.bg.etf.medicalofficebackend.services.AdminService;
 
@@ -138,18 +139,20 @@ public class AdminController {
     }
 
     @GetMapping("/appointments")
-    public ResponseEntity<List<AdminAppointmentResponse>> getAppointments() {
-        return ResponseEntity.ok(adminService.getAppointments());
+    public ResponseEntity<List<AdminAppointmentResponse>> getAppointments(@RequestParam(required = false) String search) {
+        return ResponseEntity.ok(adminService.getAppointments(search));
     }
 
     @GetMapping("/appointments/calendar")
-    public ResponseEntity<List<AdminAppointmentResponse>> getWeeklyCalendar() {
-        return ResponseEntity.ok(adminService.getWeeklyCalendar());
+    public ResponseEntity<List<AdminAppointmentResponse>> getCalendar(
+            @RequestParam(defaultValue = "week") String period) {
+        return ResponseEntity.ok(adminService.getCalendar(period));
     }
 
     @GetMapping("/appointments/occupancy")
-    public ResponseEntity<List<AdminOccupancyResponse>> getOfficeOccupancy() {
-        return ResponseEntity.ok(adminService.getOfficeOccupancy());
+    public ResponseEntity<List<AdminOccupancyResponse>> getOfficeOccupancy(
+            @RequestParam(defaultValue = "week") String period) {
+        return ResponseEntity.ok(adminService.getOfficeOccupancy(period));
     }
 
     @GetMapping("/specializations")
@@ -166,6 +169,12 @@ public class AdminController {
     public ResponseEntity<AdminSpecializationResponse> updateSpecialization(
             @PathVariable Integer id, @Valid @RequestBody SpecializationRequest request) {
         return ResponseEntity.ok(adminService.updateSpecialization(id, request));
+    }
+
+    @DeleteMapping("/specializations/{id}")
+    public ResponseEntity<Void> deleteSpecialization(@PathVariable Integer id) {
+        adminService.deleteSpecialization(id);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/statistics/doctors")
@@ -186,5 +195,21 @@ public class AdminController {
     @GetMapping("/statistics/appointments")
     public ResponseEntity<AdminAppointmentStatsResponse> getAppointmentStats() {
         return ResponseEntity.ok(adminService.getAppointmentStats());
+    }
+
+    @GetMapping("/notifications")
+    public ResponseEntity<List<NotificationResponse>> getNotifications(Authentication authentication) {
+        return ResponseEntity.ok(adminService.getNotifications(authentication.getName()));
+    }
+
+    @GetMapping("/notifications/unread-count")
+    public ResponseEntity<Long> getUnreadNotificationsCount(Authentication authentication) {
+        return ResponseEntity.ok(adminService.getUnreadNotificationsCount(authentication.getName()));
+    }
+
+    @PutMapping("/notifications/{id}/read")
+    public ResponseEntity<Void> markNotificationRead(@PathVariable Integer id, Authentication authentication) {
+        adminService.markNotificationRead(authentication.getName(), id);
+        return ResponseEntity.noContent().build();
     }
 }

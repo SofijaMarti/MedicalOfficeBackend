@@ -82,7 +82,7 @@ public class AuthService {
             throw new InvalidCredentialsException("This account has been deactivated");
         }
         logger.info("Login succeeded for email '{}'", loginRequest.getEmail());
-        return generateResponse(user, response);
+        return generateResponse(user, response, loginRequest.isRememberMe());
     }
 
     @Transactional
@@ -122,7 +122,7 @@ public class AuthService {
         patientProfileRepository.save(patientProfile);
 
         logger.info("Registration succeeded for email '{}'", user.getEmail());
-        return generateResponse(user, response);
+        return generateResponse(user, response, true);
     }
 
     public void logout(HttpServletResponse response) {
@@ -174,7 +174,7 @@ public class AuthService {
         logger.info("Password reset succeeded for email '{}'", user.getEmail());
     }
 
-    private LoginResponse generateResponse(User user, HttpServletResponse response) {
+    private LoginResponse generateResponse(User user, HttpServletResponse response, boolean rememberMe) {
         UserDetails userDetails = mapToUserDetails(user);
         long now = System.currentTimeMillis();
         Map<String, Object> claims = Map.of(
@@ -184,8 +184,11 @@ public class AuthService {
         String accessToken = tokenService.generateToken(userDetails, new Date(now + jwtProperties.accessTokenExpiration()), claims);
         String refreshToken = tokenService.generateToken(userDetails, new Date(now + jwtProperties.refreshTokenExpiration()), claims);
 
-        setAuthCookie(response, ACCESS_TOKEN_COOKIE, accessToken, jwtProperties.accessTokenExpiration() / 1000);
-        setAuthCookie(response, REFRESH_TOKEN_COOKIE, refreshToken, jwtProperties.refreshTokenExpiration() / 1000);
+        Long accessMaxAge = rememberMe ? jwtProperties.accessTokenExpiration() / 1000 : null;
+        Long refreshMaxAge = rememberMe ? jwtProperties.refreshTokenExpiration() / 1000 : null;
+
+        setAuthCookie(response, ACCESS_TOKEN_COOKIE, accessToken, accessMaxAge);
+        setAuthCookie(response, REFRESH_TOKEN_COOKIE, refreshToken, refreshMaxAge);
 
         return new LoginResponse(
                 user.getId(),
@@ -196,15 +199,16 @@ public class AuthService {
         );
     }
 
-    private void setAuthCookie(HttpServletResponse response, String name, String value, long maxAgeSeconds) {
-        ResponseCookie cookie = ResponseCookie.from(name, value)
+    private void setAuthCookie(HttpServletResponse response, String name, String value, Long maxAgeSeconds) {
+        ResponseCookie.ResponseCookieBuilder builder = ResponseCookie.from(name, value)
                 .httpOnly(true)
                 .secure(false)
                 .sameSite("Lax")
-                .path("/")
-                .maxAge(maxAgeSeconds)
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+                .path("/");
+        if (maxAgeSeconds != null) {
+            builder.maxAge(maxAgeSeconds);
+        }
+        response.addHeader(HttpHeaders.SET_COOKIE, builder.build().toString());
     }
 
     private void clearAuthCookie(HttpServletResponse response, String name) {

@@ -43,6 +43,7 @@ import rs.ac.bg.etf.medicalofficebackend.models.responses.DoctorReportResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.DoctorTherapyRecordResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.DoctorTherapyResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.DoctorVitalSignResponse;
+import rs.ac.bg.etf.medicalofficebackend.models.responses.NotificationResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.PatientSummaryResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.VisitHistoryResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.WorkingHourResponse;
@@ -213,6 +214,17 @@ public class DoctorController {
             @Valid @RequestBody RequestLeaveRequest request, Authentication authentication) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(doctorService.requestLeave(authentication.getName(), request));
+    }
+
+    @GetMapping("/notifications")
+    public ResponseEntity<List<NotificationResponse>> getNotifications(Authentication authentication) {
+        return ResponseEntity.ok(doctorService.getNotifications(authentication.getName()));
+    }
+
+    @PutMapping("/notifications/{id}/read")
+    public ResponseEntity<Void> markNotificationRead(@PathVariable Integer id, Authentication authentication) {
+        doctorService.markNotificationRead(authentication.getName(), id);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/dashboard")

@@ -111,6 +111,12 @@ public class PatientController {
         return ResponseEntity.ok(patientService.getNotifications(authentication.getName()));
     }
 
+    @PutMapping("/notifications/{id}/read")
+    public ResponseEntity<Void> markNotificationRead(@PathVariable Integer id, Authentication authentication) {
+        patientService.markNotificationRead(authentication.getName(), id);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/allergies")
     public ResponseEntity<List<AllergyResponse>> getAllergies(Authentication authentication) {
         return ResponseEntity.ok(patientService.getAllergies(authentication.getName()));

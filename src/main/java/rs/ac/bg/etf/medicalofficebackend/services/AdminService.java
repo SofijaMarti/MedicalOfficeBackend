@@ -16,6 +16,7 @@ import rs.ac.bg.etf.medicalofficebackend.models.entities.Doctorschedule;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.Medicaloffice;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.Medicalofficeholiday;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.Medicalofficeworkinghour;
+import rs.ac.bg.etf.medicalofficebackend.models.entities.Notification;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.Specialization;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.Suspension;
 import rs.ac.bg.etf.medicalofficebackend.models.entities.User;
@@ -47,6 +48,7 @@ import rs.ac.bg.etf.medicalofficebackend.models.responses.AdminSuspensionRespons
 import rs.ac.bg.etf.medicalofficebackend.models.responses.AdminTopDoctorResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.AgeGroupStat;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.ChartPointResponse;
+import rs.ac.bg.etf.medicalofficebackend.models.responses.NotificationResponse;
 import rs.ac.bg.etf.medicalofficebackend.models.responses.WorkingHourResponse;
 import rs.ac.bg.etf.medicalofficebackend.repositories.AppointmentRepository;
 import rs.ac.bg.etf.medicalofficebackend.repositories.DoctorProfileRepository;
@@ -56,6 +58,7 @@ import rs.ac.bg.etf.medicalofficebackend.repositories.DoctorscheduleRepository;
 import rs.ac.bg.etf.medicalofficebackend.repositories.MedicalofficeRepository;
 import rs.ac.bg.etf.medicalofficebackend.repositories.MedicalofficeholidayRepository;
 import rs.ac.bg.etf.medicalofficebackend.repositories.MedicalofficeworkinghourRepository;
+import rs.ac.bg.etf.medicalofficebackend.repositories.NotificationRepository;
 import rs.ac.bg.etf.medicalofficebackend.repositories.PatientProfileRepository;
 import rs.ac.bg.etf.medicalofficebackend.repositories.RatingRepository;
 import rs.ac.bg.etf.medicalofficebackend.repositories.SpecializationRepository;
@@ -110,6 +113,7 @@ public class AdminService {
     private final PatientProfileRepository patientProfileRepository;
     private final MedicalofficeworkinghourRepository medicalofficeworkinghourRepository;
     private final MedicalofficeholidayRepository medicalofficeholidayRepository;
+    private final NotificationRepository notificationRepository;
     private final PasswordEncoder passwordEncoder;
 
     public AdminService(UserRepository userRepository,
@@ -125,6 +129,7 @@ public class AdminService {
                          PatientProfileRepository patientProfileRepository,
                          MedicalofficeworkinghourRepository medicalofficeworkinghourRepository,
                          MedicalofficeholidayRepository medicalofficeholidayRepository,
+                         NotificationRepository notificationRepository,
                          PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.appointmentRepository = appointmentRepository;
@@ -139,7 +144,47 @@ public class AdminService {
         this.patientProfileRepository = patientProfileRepository;
         this.medicalofficeworkinghourRepository = medicalofficeworkinghourRepository;
         this.medicalofficeholidayRepository = medicalofficeholidayRepository;
+        this.notificationRepository = notificationRepository;
         this.passwordEncoder = passwordEncoder;
+    }
+
+    private User getUserByEmail(String email) {
+        return userRepository.findByEmail(email);
+    }
+
+    public List<NotificationResponse> getNotifications(String email) {
+        User admin = getUserByEmail(email);
+        return notificationRepository.findByAdminIdOrderByCreatedAtDesc(admin.getId()).stream()
+                .map(this::toNotificationResponse)
+                .toList();
+    }
+
+    public long getUnreadNotificationsCount(String email) {
+        User admin = getUserByEmail(email);
+        return notificationRepository.countByAdminIdAndIsReadFalse(admin.getId());
+    }
+
+    private NotificationResponse toNotificationResponse(Notification notification) {
+        return new NotificationResponse(
+                notification.getId(),
+                notification.getTitle(),
+                notification.getMessage(),
+                notification.getType(),
+                Boolean.TRUE.equals(notification.getIsRead()),
+                notification.getCreatedAt()
+        );
+    }
+
+    @Transactional
+    public void markNotificationRead(String email, Integer notificationId) {
+        User admin = getUserByEmail(email);
+        Notification notification = notificationRepository.findById(notificationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Notification not found."));
+        if (notification.getAdmin() == null || !notification.getAdmin().getId().equals(admin.getId())) {
+            throw new ResourceNotFoundException("Notification not found.");
+        }
+        notification.setIsRead(true);
+        notificationRepository.save(notification);
     }
 
     public AdminDashboardResponse getDashboard() {
@@ -648,12 +693,29 @@ public class AdminService {
                 .toList();
     }
 
-    public List<AdminAppointmentResponse> getAppointments() {
+    public List<AdminAppointmentResponse> getAppointments(String search) {
+        String normalizedSearch = search != null ? search.trim().toLowerCase() : null;
+
         return appointmentRepository.findAll().stream()
+                .filter(a -> matchesAppointmentSearch(a, normalizedSearch))
                 .sorted(Comparator.comparing(Appointment::getAppointmentDate).reversed()
                         .thenComparing(Comparator.comparing(Appointment::getStartTime).reversed()))
                 .map(this::toAdminAppointmentResponse)
                 .toList();
+    }
+
+    private boolean matchesAppointmentSearch(Appointment appointment, String normalizedSearch) {
+        if (normalizedSearch == null || normalizedSearch.isEmpty()) {
+            return true;
+        }
+        String patientName = (appointment.getPatient().getFirstName() + " " + appointment.getPatient().getLastName()).toLowerCase();
+        String doctorName = (appointment.getDoctor().getFirstName() + " " + appointment.getDoctor().getLastName()).toLowerCase();
+        String officeName = appointment.getMedicalOffice().getName().toLowerCase();
+        String status = appointment.getStatus().toLowerCase();
+        return patientName.contains(normalizedSearch)
+                || doctorName.contains(normalizedSearch)
+                || officeName.contains(normalizedSearch)
+                || status.contains(normalizedSearch);
     }
 
     private AdminAppointmentResponse toAdminAppointmentResponse(Appointment appointment) {
@@ -670,12 +732,21 @@ public class AdminService {
         );
     }
 
-    public List<AdminAppointmentResponse> getWeeklyCalendar() {
+    public List<AdminAppointmentResponse> getCalendar(String period) {
         LocalDate today = LocalDate.now();
-        LocalDate weekStart = today.with(DayOfWeek.MONDAY);
-        LocalDate weekEnd = weekStart.plusDays(6);
+        LocalDate rangeStart;
+        LocalDate rangeEnd;
 
-        return appointmentRepository.findByAppointmentDateBetween(weekStart, weekEnd).stream()
+        if ("month".equalsIgnoreCase(period)) {
+            YearMonth yearMonth = YearMonth.from(today);
+            rangeStart = yearMonth.atDay(1);
+            rangeEnd = yearMonth.atEndOfMonth();
+        } else {
+            rangeStart = today.with(DayOfWeek.MONDAY);
+            rangeEnd = rangeStart.plusDays(6);
+        }
+
+        return appointmentRepository.findByAppointmentDateBetween(rangeStart, rangeEnd).stream()
                 .filter(a -> !CANCELLED.equals(a.getStatus()))
                 .sorted(Comparator.comparing(Appointment::getAppointmentDate)
                         .thenComparing(Appointment::getStartTime))
@@ -683,26 +754,37 @@ public class AdminService {
                 .toList();
     }
 
-    public List<AdminOccupancyResponse> getOfficeOccupancy() {
+    public List<AdminOccupancyResponse> getOfficeOccupancy(String period) {
         LocalDate today = LocalDate.now();
-        LocalDate weekStart = today.with(DayOfWeek.MONDAY);
-        LocalDate weekEnd = weekStart.plusDays(6);
+        LocalDate rangeStart;
+        LocalDate rangeEnd;
 
-        List<Appointment> weekAppointments = appointmentRepository
-                .findByAppointmentDateBetween(weekStart, weekEnd).stream()
+        if ("month".equalsIgnoreCase(period)) {
+            YearMonth yearMonth = YearMonth.from(today);
+            rangeStart = yearMonth.atDay(1);
+            rangeEnd = yearMonth.atEndOfMonth();
+        } else {
+            rangeStart = today.with(DayOfWeek.MONDAY);
+            rangeEnd = rangeStart.plusDays(6);
+        }
+
+        double weeksInRange = (java.time.temporal.ChronoUnit.DAYS.between(rangeStart, rangeEnd) + 1) / 7.0;
+
+        List<Appointment> rangeAppointments = appointmentRepository
+                .findByAppointmentDateBetween(rangeStart, rangeEnd).stream()
                 .filter(a -> !CANCELLED.equals(a.getStatus()))
                 .toList();
 
         return medicalofficeRepository.findAll().stream()
                 .map(office -> {
-                    long bookedCount = weekAppointments.stream()
+                    long bookedCount = rangeAppointments.stream()
                             .filter(a -> a.getMedicalOffice().getId().equals(office.getId()))
                             .count();
 
-                    long totalMinutes = medicalofficeworkinghourRepository.findByMedicalOfficeId(office.getId()).stream()
+                    long weeklyMinutes = medicalofficeworkinghourRepository.findByMedicalOfficeId(office.getId()).stream()
                             .mapToLong(h -> java.time.Duration.between(h.getTimeFrom(), h.getTimeTo()).toMinutes())
                             .sum();
-                    long totalSlots = totalMinutes / 30;
+                    long totalSlots = Math.round((weeklyMinutes / 30.0) * weeksInRange);
 
                     int percentage = totalSlots == 0 ? 0 : (int) Math.min(100, Math.round((bookedCount * 100.0) / totalSlots));
 
@@ -748,6 +830,14 @@ public class AdminService {
                 .count();
         return new AdminSpecializationResponse(specialization.getId(), specialization.getName(),
                 specialization.getDescription(), doctorCount);
+    }
+
+    @Transactional
+    public void deleteSpecialization(Integer id) {
+        if (!specializationRepository.existsById(id)) {
+            throw new ResourceNotFoundException("Specialization not found.");
+        }
+        specializationRepository.deleteById(id);
     }
 
     public AdminDoctorStatsResponse getDoctorStats() {

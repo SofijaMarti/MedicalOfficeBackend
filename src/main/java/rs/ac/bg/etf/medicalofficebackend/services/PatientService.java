@@ -353,6 +353,18 @@ public class PatientService {
         return notificationRepository.countByPatientIdAndIsReadFalse(patient.getId());
     }
 
+    @Transactional
+    public void markNotificationRead(String email, Integer notificationId) {
+        User patient = getUserByEmail(email);
+        Notification notification = notificationRepository.findById(notificationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Notification not found."));
+        if (notification.getPatient() == null || !notification.getPatient().getId().equals(patient.getId())) {
+            throw new ResourceNotFoundException("Notification not found.");
+        }
+        notification.setIsRead(true);
+        notificationRepository.save(notification);
+    }
+
     private List<HealthOverviewPoint> buildHealthOverview(List<Diagnosis> diagnoses, List<Therapy> completedTherapies) {
         List<HealthOverviewPoint> points = new ArrayList<>();
         LocalDate now = LocalDate.now();
